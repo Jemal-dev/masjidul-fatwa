@@ -6,6 +6,7 @@ const jwt = require("jsonwebtoken");
 require("dotenv").config();
 
 const db = require("./config/db");
+const cloudinary = require('./config/cloudinary');
 
 const {
     processTelegramUpdate,
@@ -1720,6 +1721,59 @@ app.get(
     }
 );
 
+app.post(
+    "/api/gallery/upload-signature",
+    authenticateToken,
+    (req, res) => {
+        try {
+            const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+            const apiKey = process.env.CLOUDINARY_API_KEY;
+            const apiSecret = process.env.CLOUDINARY_API_SECRET;
+
+            if (!cloudName || !apiKey || !apiSecret) {
+                console.error(
+                    "Gallery upload requires CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET."
+                );
+
+                return res.status(500).json({
+                    success: false,
+                    message: "Image upload service is not configured."
+                });
+            }
+
+            const timestamp = Math.round(Date.now() / 1000);
+            const folder = "masjidul-fatwa/gallery";
+
+            const signature = cloudinary.utils.api_sign_request(
+                {
+                    folder,
+                    timestamp
+                },
+                apiSecret
+            );
+
+            return res.json({
+                success: true,
+                cloudName,
+                apiKey,
+                timestamp,
+                folder,
+                signature
+            });
+        } catch (error) {
+            console.error(
+                "Gallery signature error:",
+                error.message
+            );
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to prepare secure image upload."
+            });
+        }
+    }
+);
+
 // Add gallery image
 // ADMIN ONLY
 app.post(
@@ -1727,59 +1781,61 @@ app.post(
     authenticateToken,
     async (req, res) => {
         try {
-            const {
-                title,
-                description,
-                image_url,
-                public_id
-            } = req.body;
+            const body = req.body || {};
 
-            if (!title || !image_url) {
+            const title =
+                typeof body.title === "string"
+                    ? body.title.trim()
+                    : "";
+
+            const description =
+                typeof body.description === "string"
+                    ? body.description.trim()
+                    : "";
+
+            const imageUrl =
+                typeof body.image_url === "string"
+                    ? body.image_url.trim()
+                    : "";
+
+            const publicId =
+                typeof body.public_id === "string"
+                    ? body.public_id.trim() || null
+                    : null;
+
+            if (!title || !imageUrl) {
                 return res.status(400).json({
                     success: false,
-                    message:
-                        "Title and image URL are required"
+                    message: "Title and image URL are required."
                 });
             }
 
             const [result] = await db.query(
                 `INSERT INTO gallery
-                    (
-                        title,
-                        description,
-                        image_url,
-                        public_id
-                    )
+                    (title, description, image_url, public_id)
                  VALUES (?, ?, ?, ?)`,
                 [
-                    title.trim(),
-                    description
-                        ? description.trim()
-                        : null,
-                    image_url.trim(),
-                    public_id
-                        ? public_id.trim()
-                        : null
+                    title,
+                    description || null,
+                    imageUrl,
+                    publicId
                 ]
             );
 
-            res.status(201).json({
+            return res.status(201).json({
                 success: true,
-                message:
-                    "Gallery image added successfully",
+                message: "Gallery image added successfully.",
                 gallery_id: result.insertId
             });
-
         } catch (error) {
             console.error(
                 "Error adding gallery image:",
                 error.message
             );
 
-            res.status(500).json({
+            return res.status(500).json({
                 success: false,
-                message:
-                    "Failed to add gallery image"
+                message: "Failed to add gallery image."
             });
         }
     }
@@ -1791,33 +1847,64 @@ app.put(
     "/api/gallery/:id",
     authenticateToken,
     async (req, res) => {
+        let existingPhoto = null;
+
         try {
             const id = Number(req.params.id);
+            const body = req.body || {};
 
-            const {
-                title,
-                description,
-                image_url,
-                public_id
-            } = req.body;
+            const title =
+                typeof body.title === "string"
+                    ? body.title.trim()
+                    : "";
 
-            if (!id) {
+            const description =
+                typeof body.description === "string"
+                    ? body.description.trim()
+                    : "";
+
+            const imageUrl =
+                typeof body.image_url === "string"
+                    ? body.image_url.trim()
+                    : "";
+
+            const publicId =
+                typeof body.public_id === "string"
+                    ? body.public_id.trim() || null
+                    : null;
+
+            if (!Number.isInteger(id) || id <= 0) {
                 return res.status(400).json({
                     success: false,
-                    message:
-                        "Invalid gallery ID"
+                    message: "Invalid gallery ID."
                 });
             }
 
-            if (!title || !image_url) {
+            if (!title || !imageUrl) {
                 return res.status(400).json({
                     success: false,
-                    message:
-                        "Title and image URL are required"
+                    message: "Title and image URL are required."
                 });
             }
 
-            const [result] = await db.query(
+            const [existingRows] = await db.query(
+                `SELECT id, image_url, public_id
+                 FROM gallery
+                 WHERE id = ?
+                 LIMIT 1`,
+                [id]
+            );
+
+            if (existingRows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Gallery image not found."
+                });
+            }
+
+            existingPhoto = existingRows[0];
+
+            await db.query(
                 `UPDATE gallery
                  SET
                     title = ?,
@@ -1826,42 +1913,47 @@ app.put(
                     public_id = ?
                  WHERE id = ?`,
                 [
-                    title.trim(),
-                    description
-                        ? description.trim()
-                        : null,
-                    image_url.trim(),
-                    public_id
-                        ? public_id.trim()
-                        : null,
+                    title,
+                    description || null,
+                    imageUrl,
+                    publicId,
                     id
                 ]
             );
 
-            if (result.affectedRows === 0) {
-                return res.status(404).json({
-                    success: false,
-                    message:
-                        "Gallery image not found"
-                });
+            if (
+                existingPhoto.public_id &&
+                existingPhoto.public_id !== publicId
+            ) {
+                try {
+                    await cloudinary.uploader.destroy(
+                        existingPhoto.public_id,
+                        {
+                            resource_type: "image",
+                            invalidate: true
+                        }
+                    );
+                } catch (cleanupError) {
+                    console.error(
+                        "Could not remove replaced Cloudinary image:",
+                        cleanupError.message
+                    );
+                }
             }
 
-            res.json({
+            return res.json({
                 success: true,
-                message:
-                    "Gallery image updated successfully"
+                message: "Gallery image updated successfully."
             });
-
         } catch (error) {
             console.error(
                 "Error updating gallery image:",
                 error.message
             );
 
-            res.status(500).json({
+            return res.status(500).json({
                 success: false,
-                message:
-                    "Failed to update gallery image"
+                message: "Failed to update gallery image."
             });
         }
     }
@@ -1876,13 +1968,29 @@ app.delete(
         try {
             const id = Number(req.params.id);
 
-            if (!id) {
+            if (!Number.isInteger(id) || id <= 0) {
                 return res.status(400).json({
                     success: false,
-                    message:
-                        "Invalid gallery ID"
+                    message: "Invalid gallery ID."
                 });
             }
+
+            const [rows] = await db.query(
+                `SELECT id, public_id
+                 FROM gallery
+                 WHERE id = ?
+                 LIMIT 1`,
+                [id]
+            );
+
+            if (rows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Gallery image not found."
+                });
+            }
+
+            const photo = rows[0];
 
             const [result] = await db.query(
                 "DELETE FROM gallery WHERE id = ?",
@@ -1892,27 +2000,40 @@ app.delete(
             if (result.affectedRows === 0) {
                 return res.status(404).json({
                     success: false,
-                    message:
-                        "Gallery image not found"
+                    message: "Gallery image not found."
                 });
             }
 
-            res.json({
-                success: true,
-                message:
-                    "Gallery image deleted successfully"
-            });
+            if (photo.public_id) {
+                try {
+                    await cloudinary.uploader.destroy(
+                        photo.public_id,
+                        {
+                            resource_type: "image",
+                            invalidate: true
+                        }
+                    );
+                } catch (cleanupError) {
+                    console.error(
+                        "Could not remove deleted Cloudinary image:",
+                        cleanupError.message
+                    );
+                }
+            }
 
+            return res.json({
+                success: true,
+                message: "Gallery image deleted successfully."
+            });
         } catch (error) {
             console.error(
                 "Error deleting gallery image:",
                 error.message
             );
 
-            res.status(500).json({
+            return res.status(500).json({
                 success: false,
-                message:
-                    "Failed to delete gallery image"
+                message: "Failed to delete gallery image."
             });
         }
     }

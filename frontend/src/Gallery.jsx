@@ -25,14 +25,16 @@ function Gallery() {
       const data = response.data;
 
       if (data?.success) {
-        setPhotos(
-          Array.isArray(data.photos)
+    const galleryItems = Array.isArray(data.data)
+        ? data.data
+        : Array.isArray(data.photos)
             ? data.photos
-            : []
-        );
-      } else {
-        setPhotos([]);
-      }
+            : [];
+
+    setPhotos(galleryItems);
+} else {
+    setPhotos([]);
+}
     } catch (error) {
       console.error(
         "Failed to load gallery:",

@@ -237,60 +237,126 @@ function AdminGallery() {
     setError("");
     setSuccess("");
 
-    if (!title.trim()) {
-      setError(
-        t("adminGallery.errors.titleRequired")
-      );
+    const normalizedTitle = title.trim();
+
+    if (!normalizedTitle) {
+      setError(t("adminGallery.errors.titleRequired"));
+      return;
+    }
+
+    const currentPhoto = editingId
+      ? photos.find(
+          (photo) => String(photo.id) === String(editingId)
+        )
+      : null;
+
+    if (editingId && !currentPhoto) {
+      setError("The selected image could not be found. Refresh and try again.");
       return;
     }
 
     if (!editingId && !selectedFile) {
-      setError(
-        t("adminGallery.errors.photoRequired")
-      );
+      setError(t("adminGallery.errors.photoRequired"));
       return;
     }
 
     try {
       setSaving(true);
 
-      const formData = new FormData();
+      let imageUrl = currentPhoto?.image_url || "";
+      let publicId = currentPhoto?.public_id || null;
 
-      formData.append(
-        "title",
-        title.trim()
-      );
-
-      formData.append(
-        "description",
-        description.trim()
-      );
-
+      // Upload directly to Cloudinary. The image file does not
+      // pass through the Vercel backend.
       if (selectedFile) {
-        formData.append(
-          "image",
-          selectedFile
+        const signatureResponse = await axios.post(
+          "/api/gallery/upload-signature",
+          {}
         );
+
+        const uploadConfig = signatureResponse.data;
+
+        if (
+          !uploadConfig?.success ||
+          !uploadConfig.cloudName ||
+          !uploadConfig.apiKey ||
+          !uploadConfig.signature ||
+          !uploadConfig.timestamp ||
+          !uploadConfig.folder
+        ) {
+          throw new Error(
+            uploadConfig?.message ||
+            "Could not prepare the secure image upload."
+          );
+        }
+
+        const cloudinaryForm = new FormData();
+
+        cloudinaryForm.append("file", selectedFile);
+        cloudinaryForm.append("api_key", uploadConfig.apiKey);
+        cloudinaryForm.append(
+          "timestamp",
+          String(uploadConfig.timestamp)
+        );
+        cloudinaryForm.append("folder", uploadConfig.folder);
+        cloudinaryForm.append("signature", uploadConfig.signature);
+
+        const cloudinaryResponse = await fetch(
+          `https://api.cloudinary.com/v1_1/${uploadConfig.cloudName}/image/upload`,
+          {
+            method: "POST",
+            body: cloudinaryForm
+          }
+        );
+
+        let cloudinaryResult = null;
+
+        try {
+          cloudinaryResult = await cloudinaryResponse.json();
+        } catch {
+          cloudinaryResult = null;
+        }
+
+        if (
+          !cloudinaryResponse.ok ||
+          !cloudinaryResult?.secure_url ||
+          !cloudinaryResult?.public_id
+        ) {
+          throw new Error(
+            cloudinaryResult?.error?.message ||
+            "Cloudinary could not upload the image."
+          );
+        }
+
+        imageUrl = cloudinaryResult.secure_url;
+        publicId = cloudinaryResult.public_id;
       }
+
+      if (!imageUrl) {
+        throw new Error("Please select an image before saving.");
+      }
+
+      const payload = {
+        title: normalizedTitle,
+        description: description.trim(),
+        image_url: imageUrl,
+        public_id: publicId
+      };
 
       if (editingId) {
         await axios.put(
           `/api/gallery/${editingId}`,
-          formData
+          payload
         );
 
-        setSuccess(
-          t("adminGallery.messages.updated")
-        );
+        setSuccess(t("adminGallery.messages.updated"));
       } else {
         await axios.post(
           "/api/gallery",
-          formData
+          payload
         );
 
-        setSuccess(
-          t("adminGallery.messages.uploaded")
-        );
+        setSuccess(t("adminGallery.messages.uploaded"));
       }
 
       await loadGallery();
@@ -298,20 +364,17 @@ function AdminGallery() {
       setShowForm(false);
       resetForm();
     } catch (err) {
-      console.error(
-        "Gallery save error:",
-        err
-      );
+      console.error("Gallery save error:", err);
 
       setError(
         err.response?.data?.message ||
-          t("adminGallery.errors.save")
+        err.message ||
+        t("adminGallery.errors.save")
       );
     } finally {
       setSaving(false);
     }
   };
-
   // ==========================================
   // DELETE
   // ==========================================
