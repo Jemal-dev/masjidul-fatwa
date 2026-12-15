@@ -19,7 +19,7 @@ function Contributions() {
   const [contributions, setContributions] = useState([]);
 
   // Weekly contribution amount from Settings
-  const [contributionAmount, setContributionAmount] = useState(20);
+  const [contributionAmount, setContributionAmount] = useState(null);
 
   const [paidMembers, setPaidMembers] = useState([]);
   const [unpaidMembers, setUnpaidMembers] = useState([]);
@@ -34,7 +34,7 @@ function Contributions() {
 
   const [formData, setFormData] = useState({
     member_id: "",
-    amount: "20",
+    amount: "",
     contribution_date: getLocalDateString(),
   });
 
@@ -162,6 +162,14 @@ function Contributions() {
   // ==========================================
 
   const recordForMember = async (member) => {
+    if (
+      !Number.isFinite(contributionAmount) ||
+      contributionAmount <= 0
+    ) {
+      setError(t("contributions.errors.loadAmount"));
+      return;
+    }
+
     const memberId = Number(
       member.member_id ?? member.id
     );
@@ -435,7 +443,7 @@ function Contributions() {
             <p>
               {t("contributions.form.weeklyAmount")}{" "}
               <strong>
-                {contributionAmount} ETB
+                {contributionAmount ?? "—"} ETB
               </strong>
             </p>
           </div>
@@ -713,7 +721,11 @@ function Contributions() {
                               member
                             )
                           }
-                          disabled={saving}
+                          disabled={
+                            saving ||
+                            !Number.isFinite(contributionAmount) ||
+                            contributionAmount <= 0
+                          }
                         >
                           {saving
                             ? t(

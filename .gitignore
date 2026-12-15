@@ -19,5 +19,6 @@ build/
 Thumbs.db
 # Local database and backup files
 *.sql
+!backend/migrations/*.sql
 *.backup.js
 .vercel

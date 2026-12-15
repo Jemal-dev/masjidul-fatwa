@@ -1149,10 +1149,9 @@ app.get(
                 );
 
             if (rows.length === 0) {
-                return res.status(404).json({
-                    success: false,
-                    message:
-                        "Contribution amount setting not found"
+                return res.json({
+                    success: true,
+                    amount: null
                 });
             }
 
@@ -1214,22 +1213,14 @@ app.put(
                 });
             }
 
-            const [result] =
-                await db.query(
-                    `UPDATE settings
-                     SET setting_value = ?
-                     WHERE setting_name =
-                       'weekly_contribution_amount'`,
-                    [numericAmount]
-                );
-
-            if (result.affectedRows === 0) {
-                return res.status(404).json({
-                    success: false,
-                    message:
-                        "Contribution amount setting not found"
-                });
-            }
+            await db.query(
+                `INSERT INTO settings
+                    (setting_name, setting_value)
+                 VALUES ('weekly_contribution_amount', ?)
+                 ON DUPLICATE KEY UPDATE
+                    setting_value = ?`,
+                [numericAmount, numericAmount]
+            );
 
             res.json({
                 success: true,
