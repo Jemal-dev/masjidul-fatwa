@@ -2318,11 +2318,6 @@ function AdminLayout({
             item.id !== "admins"
         );
 
-  const currentNavItem =
-    visibleNavItems.find(
-      (item) => item.id === currentPage
-    );
-
   const navLabels = {
     dashboard: t("nav.dashboard"),
     members: t("nav.members"),

@@ -3,7 +3,7 @@ import axios from "axios";
 import { useTranslation } from "react-i18next";
 
 function Settings() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
 
   // =====================================================
   // STORED ADMIN
@@ -76,25 +76,6 @@ function Settings() {
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-
-  // =====================================================
-  // GET DATE LOCALE
-  // =====================================================
-
-  const getDateLocale = () => {
-    const language = i18n.language || "en";
-
-    const localeMap = {
-      en: "en-US",
-      om: "om-ET",
-      am: "am-ET",
-      ar: "ar",
-    };
-
-    return (
-      localeMap[language] || "en-US"
-    );
-  };
 
   // =====================================================
   // GET CONTRIBUTION SETTINGS
