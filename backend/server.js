@@ -189,6 +189,14 @@ app.get("/", (req, res) => {
     });
 });
 
+app.get("/api/health", (req, res) => {
+    res.json({
+        success: true,
+        status: "ok",
+        message: "Masjidul-Fatwa API is running"
+    });
+});
+
 app.get("/api/test-db", async (req, res) => {
     try {
         const [databaseRows] = await db.query(
